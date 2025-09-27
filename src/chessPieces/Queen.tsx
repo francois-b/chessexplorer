@@ -2,7 +2,6 @@ export const Queen = () => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
     version="1.1"
-    // style={{ width: 80, height: 80}}
     viewBox="0 0 45 45"
   >
     <g
