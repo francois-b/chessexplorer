@@ -6,6 +6,80 @@ import { Chess } from "chess.js";
 let centeringTween: any;
 let scalingTween: any;
 
+const GRAB_SCALE_TWEEN_OPTIONS = {
+  scale: 1.1,
+  duration: 0.07,
+};
+
+const indicesToLetterNumber = (fileIndex: number, rankIndex: number) => {
+  // convert to algebraic: file a-h, rank 8-1 (y=0 -> rank 8)
+  const fileLetter = String.fromCharCode("a".charCodeAt(0) + fileIndex);
+  const rankNumber = String(8 - rankIndex);
+  return [fileLetter, rankNumber];
+};
+
+const computeSquareFromRefs = (
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  pieceRef: React.RefObject<HTMLDivElement | null>
+) => {
+  // calculate which square this piece is on when picked up
+  const parentBoundingRect = containerRef.current?.getBoundingClientRect();
+  const elBoundingRect = pieceRef.current?.getBoundingClientRect();
+
+  const px =
+    elBoundingRect!.left + elBoundingRect!.width / 2 - parentBoundingRect!.left;
+  const py =
+    elBoundingRect!.top + elBoundingRect!.height / 2 - parentBoundingRect!.top;
+
+  const fileIndex = Math.floor(px / 60); // 0..7
+  const rankIndex = Math.floor(py / 60); // 0..7 (0 is top row)
+
+  const [file, rank] = indicesToLetterNumber(fileIndex, rankIndex);
+
+  console.log("Picked up piece from", `${file}${rank}`, {
+    fileIndex,
+    rankIndex,
+    px,
+    py,
+  });
+
+  return [file, rank];
+};
+
+const alphanumericToCoords = (square: string) => {
+  const fileIndex = square.charCodeAt(0) - "a".charCodeAt(0); // 'a' is 0, 'b' is 1, etc...
+  const rankIndex = 8 - parseInt(square[1]); // '8' is 0, '7' is 1, etc...
+  return [fileIndex, rankIndex];
+};
+
+const alphanumericToCoords2 = (originSquare: string) => {
+  const originFileIndex = clamp(originSquare.charCodeAt(0) - "a".charCodeAt(0));
+  const originRankIndex = clamp(8 - parseInt(originSquare[1]));
+  return [originFileIndex, originRankIndex];
+};
+
+const clamp = (v: number) => Math.max(0, Math.min(7, v));
+
+const eventCoordonatesToFileAndRank = (
+  containerRef: any,
+  pieceRef: any,
+  eventX: any,
+  eventY: any
+) => {
+  const parentBoundingRect = containerRef.current?.getBoundingClientRect();
+  const thisElementBoundingRect = pieceRef.current?.getBoundingClientRect();
+  if (!parentBoundingRect || !pieceRef.current) return [0, 0];
+
+  // destination based on pointer release position
+  const rawX = Math.floor((eventX - parentBoundingRect.left) / 60);
+  const rawY = Math.floor((eventY - parentBoundingRect.top) / 60);
+
+  const destFileIndex = clamp(rawX);
+  const destRankIndex = clamp(rawY);
+
+  return [destFileIndex, destRankIndex];
+};
+
 export const setupPieceGsap = (
   pieceRef: React.RefObject<HTMLDivElement | null>,
   containerRef: React.RefObject<HTMLDivElement | null>,
@@ -17,8 +91,7 @@ export const setupPieceGsap = (
 ) => {
   useGSAP(
     (context, contextSafe: any) => {
-      const columnIndex = square.charCodeAt(0) - "a".charCodeAt(0); // 'a' is 0, 'b' is 1, etc...
-      const rowIndex = 8 - parseInt(square[1]); // '8' is 0, '7' is 1, etc...
+      const [columnIndex, rowIndex] = alphanumericToCoords(square);
 
       // initial placement based on square
       if (pieceRef.current) {
@@ -34,78 +107,44 @@ export const setupPieceGsap = (
       }
 
       const onPointerDown = contextSafe((e: PointerEvent) => {
-        // calculate which square this piece is on when picked up
-        const parentBoundingRect =
-          containerRef.current?.getBoundingClientRect();
-        const elBoundingRect = pieceRef.current?.getBoundingClientRect();
+        console.log("onPointerDown", { color, kind, idx, square });
+        const [file, rank] = computeSquareFromRefs(containerRef, pieceRef);
 
-        const px =
-          elBoundingRect!.left +
-          elBoundingRect!.width / 2 -
-          parentBoundingRect!.left;
-        const py =
-          elBoundingRect!.top +
-          elBoundingRect!.height / 2 -
-          parentBoundingRect!.top;
-
-        const fileIndex = Math.floor(px / 60); // 0..7
-        const rankIndex = Math.floor(py / 60); // 0..7 (0 is top row)
-
-        // convert to algebraic: file a-h, rank 8-1 (y=0 -> rank 8)
-        const file = String.fromCharCode("a".charCodeAt(0) + fileIndex);
-        const rank = String(8 - rankIndex);
-        const originSquare = `${file}${rank}`;
-
-        // store on element for later use (onPointerUp / move)
-        (pieceRef.current as HTMLElement).dataset.originSquare = originSquare;
-        console.log("Picked up piece from", originSquare, {
-          fileIndex,
-          rankIndex,
-          px,
-          py,
-        });
-        // TODO: store originSquare in state to use in onPointerUp
+        // Store on element for later use (onPointerUp / move)
+        (
+          pieceRef.current as HTMLElement
+        ).dataset.originSquare = `${file}${rank}`;
 
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
-        (e.target as HTMLElement).style.touchAction = "none";
-        scalingTween = gsap.to(pieceRef.current, {
-          scale: 1.1,
-          duration: 0.07,
-        });
+        scalingTween = gsap.to(pieceRef.current, GRAB_SCALE_TWEEN_OPTIONS);
       });
 
       const onPointerUp = contextSafe((e: PointerEvent) => {
         scalingTween.kill();
-        const parentBoundingRect =
-          containerRef.current?.getBoundingClientRect();
-        const thisElementBoundingRect =
-          pieceRef.current?.getBoundingClientRect();
-        if (!parentBoundingRect || !pieceRef.current) return;
 
-        // destination based on pointer release position
-        const rawX = Math.floor((e.x - parentBoundingRect.left) / 60);
-        const rawY = Math.floor((e.y - parentBoundingRect.top) / 60);
+        const [destFileIndex, destRankIndex] = eventCoordonatesToFileAndRank(
+          containerRef,
+          pieceRef,
+          e.x,
+          e.y
+        );
 
-        const clamp = (v: number) => Math.max(0, Math.min(7, v));
-        const destFileIndex = clamp(rawX);
-        const destRankIndex = clamp(rawY);
+        const [destFile, destRank] = indicesToLetterNumber(
+          destFileIndex,
+          destRankIndex
+        );
 
-        const destFile = String.fromCharCode("a".charCodeAt(0) + destFileIndex);
-        const destRank = String(8 - destRankIndex);
-        const destSquare = `${destFile}${destRank}`;
+        // Origin: read from dataset (set on pointerdown) or fallback to initial square prop
+        const originSquare = pieceRef.current!.dataset.originSquare as string;
 
-        // origin: read from dataset (set on pointerdown) or fallback to initial square prop
-        const originSquare =
-          (pieceRef.current.dataset.originSquare as string) || square;
-
-        // attempt the move via chess.js — move returns a move object on success or null/undefined on failure
+        // Attempt the move via chess.js — move returns a move object on success or null/undefined on failure
         try {
           const moveResult = chessGame.move({
             from: originSquare,
-            to: destSquare,
+            to: `${destFile}${destRank}`,
           });
 
-          // valid move: snap piece to destination square
+          // Valid move: snap piece to destination square
           gsap.to(pieceRef.current, {
             scale: 1.0,
             duration: 0,
@@ -116,10 +155,10 @@ export const setupPieceGsap = (
           console.error("Error making move:", err);
           // invalid move: snap back to origin square
           // compute origin coordinates
-          const originFileIndex = clamp(
-            originSquare.charCodeAt(0) - "a".charCodeAt(0)
-          );
-          const originRankIndex = clamp(8 - parseInt(originSquare[1]));
+
+          const [originFileIndex, originRankIndex] =
+            alphanumericToCoords2(originSquare);
+
           gsap.to(pieceRef.current, {
             scale: 1.0,
             duration: 0,
@@ -147,20 +186,21 @@ export const setupPieceGsap = (
         inertia: false,
         minimumMovement: 1,
         onPress(event) {
+          console.log("Draggable onPress", { color, kind, idx, square });
           centeringTween && centeringTween.kill(); // kill any in-progress tween to avoid conflicts
-          let self = this, // save a reference to the Draggable instance because we'll need to reference it inside the tween's onUpdate
-            bounds = pieceRef.current!.getBoundingClientRect(),
-            // calculate the center of the element in terms of the global (page) coordinates which includes scroll
-            cx = bounds.left + bounds.width / 2 + window.pageXOffset,
-            cy = bounds.top + bounds.height / 2 + window.pageYOffset,
-            delta = {
-              x:
-                (Number(gsap.getProperty(pieceRef.current, "x")) as number) -
-                self.pointerX,
-              y:
-                (Number(gsap.getProperty(pieceRef.current, "y")) as number) -
-                self.pointerY,
-            };
+          let self = this; // save a reference to the Draggable instance because we'll need to reference it inside the tween's onUpdate
+          let bounds = pieceRef.current!.getBoundingClientRect();
+          // calculate the center of the element in terms of the global (page) coordinates which includes scroll
+          let cx = bounds.left + bounds.width / 2 + window.pageXOffset;
+          let cy = bounds.top + bounds.height / 2 + window.pageYOffset;
+          let delta = {
+            x:
+              (Number(gsap.getProperty(pieceRef.current, "x")) as number) -
+              self.pointerX,
+            y:
+              (Number(gsap.getProperty(pieceRef.current, "y")) as number) -
+              self.pointerY,
+          };
           centeringTween = gsap.to(delta, {
             x: delta.x - (cx - self.pointerX),
             y: delta.y - (cy - self.pointerY),
