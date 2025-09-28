@@ -3,6 +3,9 @@ import { useGSAP } from "@gsap/react";
 import { Draggable } from "gsap/Draggable";
 import { Chess } from "chess.js";
 
+type File = string; // 'a' through 'h'
+type Rank = string; // '1' through '8'
+
 let centeringTween: any;
 let scalingTween: any;
 
@@ -11,87 +14,72 @@ const GRAB_SCALE_TWEEN_OPTIONS = {
   duration: 0.07,
 };
 
-const indicesToLetterNumber = (fileIndex: number, rankIndex: number) => {
-  // convert to algebraic: file a-h, rank 8-1 (y=0 -> rank 8)
+// Convert 0-based indices to algebraic notation pair (e.g. 0,0 -> ['a', '8'])
+const convertIndicesToFileRank = (
+  fileIndex: number,
+  rankIndex: number
+): [File, Rank] => {
   const fileLetter = String.fromCharCode("a".charCodeAt(0) + fileIndex);
   const rankNumber = String(8 - rankIndex);
   return [fileLetter, rankNumber];
 };
 
-const computeSquareFromRefs = (
-  containerRef: React.RefObject<HTMLDivElement | null>,
-  pieceRef: React.RefObject<HTMLDivElement | null>
-) => {
-  // calculate which square this piece is on when picked up
-  const parentBoundingRect = containerRef.current?.getBoundingClientRect();
-  const elBoundingRect = pieceRef.current?.getBoundingClientRect();
+// Given container position and mouse position, return the file/rank (e.g. 'e4')
+const convertCoordinatesToFileRank = (
+  containerX: number,
+  containerY: number,
+  mouseX: number,
+  mouseY: number
+): [File, Rank] => {
+  const px = mouseX - containerX;
+  const py = mouseY - containerY;
 
-  const px =
-    elBoundingRect!.left + elBoundingRect!.width / 2 - parentBoundingRect!.left;
-  const py =
-    elBoundingRect!.top + elBoundingRect!.height / 2 - parentBoundingRect!.top;
+  let fileIndex = Math.floor(px / 60);
+  let rankIndex = Math.floor(py / 60);
 
-  const fileIndex = Math.floor(px / 60); // 0..7
-  const rankIndex = Math.floor(py / 60); // 0..7 (0 is top row)
+  // clamp to board 0..7
+  fileIndex = Math.max(0, Math.min(7, fileIndex));
+  rankIndex = Math.max(0, Math.min(7, rankIndex));
 
-  const [file, rank] = indicesToLetterNumber(fileIndex, rankIndex);
-
-  console.log("Picked up piece from", `${file}${rank}`, {
-    fileIndex,
-    rankIndex,
-    px,
-    py,
-  });
-
+  const file = String.fromCharCode("a".charCodeAt(0) + fileIndex);
+  const rank = String(8 - rankIndex);
   return [file, rank];
 };
 
-const alphanumericToCoords = (square: string) => {
+// Convert algebraic notation (e.g. 'e4') to 0-based coordinates [fileIndex, rankIndex]
+const convertAlgebraicToIndices = (square: string): [number, number] => {
   const fileIndex = square.charCodeAt(0) - "a".charCodeAt(0); // 'a' is 0, 'b' is 1, etc...
   const rankIndex = 8 - parseInt(square[1]); // '8' is 0, '7' is 1, etc...
   return [fileIndex, rankIndex];
 };
 
-const alphanumericToCoords2 = (originSquare: string) => {
-  const originFileIndex = clamp(originSquare.charCodeAt(0) - "a".charCodeAt(0));
-  const originRankIndex = clamp(8 - parseInt(originSquare[1]));
-  return [originFileIndex, originRankIndex];
-};
-
-const clamp = (v: number) => Math.max(0, Math.min(7, v));
-
-const eventCoordonatesToFileAndRank = (
+// Given container and piece refs, and event coordinates, return the file/rank indices (0-7)
+const convertEventCoordonatesToFileAndRank = (
   containerRef: any,
-  pieceRef: any,
   eventX: any,
   eventY: any
 ) => {
   const parentBoundingRect = containerRef.current?.getBoundingClientRect();
-  const thisElementBoundingRect = pieceRef.current?.getBoundingClientRect();
-  if (!parentBoundingRect || !pieceRef.current) return [0, 0];
 
   // destination based on pointer release position
-  const rawX = Math.floor((eventX - parentBoundingRect.left) / 60);
-  const rawY = Math.floor((eventY - parentBoundingRect.top) / 60);
-
-  const destFileIndex = clamp(rawX);
-  const destRankIndex = clamp(rawY);
+  const destFileIndex = Math.floor((eventX - parentBoundingRect.left) / 60);
+  const destRankIndex = Math.floor((eventY - parentBoundingRect.top) / 60);
 
   return [destFileIndex, destRankIndex];
 };
 
+// Setup GSAP Draggable and initial position for a chess piece
 export const setupPieceGsap = (
   pieceRef: React.RefObject<HTMLDivElement | null>,
   containerRef: React.RefObject<HTMLDivElement | null>,
   kind: string,
   color: string,
-  idx: number,
   square = "", // a8, b7, c6, etc...
   chessGame: Chess
 ) => {
   useGSAP(
-    (context, contextSafe: any) => {
-      const [columnIndex, rowIndex] = alphanumericToCoords(square);
+    () => {
+      const [columnIndex, rowIndex] = convertAlgebraicToIndices(square);
 
       // initial placement based on square
       if (pieceRef.current) {
@@ -102,81 +90,7 @@ export const setupPieceGsap = (
         });
       } else {
         console.warn(
-          `setupPieceGsap: pieceRef is null for ${color} ${kind} ${idx} at ${square}`
-        );
-      }
-
-      const onPointerDown = contextSafe((e: PointerEvent) => {
-        console.log("onPointerDown", { color, kind, idx, square });
-        const [file, rank] = computeSquareFromRefs(containerRef, pieceRef);
-
-        // Store on element for later use (onPointerUp / move)
-        (
-          pieceRef.current as HTMLElement
-        ).dataset.originSquare = `${file}${rank}`;
-
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
-        scalingTween = gsap.to(pieceRef.current, GRAB_SCALE_TWEEN_OPTIONS);
-      });
-
-      const onPointerUp = contextSafe((e: PointerEvent) => {
-        scalingTween.kill();
-
-        const [destFileIndex, destRankIndex] = eventCoordonatesToFileAndRank(
-          containerRef,
-          pieceRef,
-          e.x,
-          e.y
-        );
-
-        const [destFile, destRank] = indicesToLetterNumber(
-          destFileIndex,
-          destRankIndex
-        );
-
-        // Origin: read from dataset (set on pointerdown) or fallback to initial square prop
-        const originSquare = pieceRef.current!.dataset.originSquare as string;
-
-        // Attempt the move via chess.js — move returns a move object on success or null/undefined on failure
-        try {
-          const moveResult = chessGame.move({
-            from: originSquare,
-            to: `${destFile}${destRank}`,
-          });
-
-          // Valid move: snap piece to destination square
-          gsap.to(pieceRef.current, {
-            scale: 1.0,
-            duration: 0,
-            x: destFileIndex * 60,
-            y: destRankIndex * 60,
-          });
-        } catch (err) {
-          console.error("Error making move:", err);
-          // invalid move: snap back to origin square
-          // compute origin coordinates
-
-          const [originFileIndex, originRankIndex] =
-            alphanumericToCoords2(originSquare);
-
-          gsap.to(pieceRef.current, {
-            scale: 1.0,
-            duration: 0,
-            x: originFileIndex * 60,
-            y: originRankIndex * 60,
-          });
-        }
-      });
-
-      // use pointer events for better compatibility with touch and draggable interactions
-      if (pieceRef.current) {
-        pieceRef.current.addEventListener(
-          "pointerdown",
-          onPointerDown as EventListener
-        );
-        pieceRef.current.addEventListener(
-          "pointerup",
-          onPointerUp as EventListener
+          `setupPieceGsap: pieceRef is null for ${color} ${kind} at ${square}`
         );
       }
 
@@ -185,9 +99,30 @@ export const setupPieceGsap = (
         bounds: containerRef.current!,
         inertia: false,
         minimumMovement: 1,
-        onPress(event) {
-          console.log("Draggable onPress", { color, kind, idx, square });
+        onPress(event: PointerEvent) {
           centeringTween && centeringTween.kill(); // kill any in-progress tween to avoid conflicts
+
+          // Use the press event coordinates and native DOM APIs to compute origin square
+          if (!containerRef.current) return;
+          const parentRect = containerRef.current.getBoundingClientRect();
+
+          // prefer clientX/Y for pointer events
+          const evX = (event as PointerEvent).clientX;
+          const evY = (event as PointerEvent).clientY;
+
+          const [file, rank] = convertCoordinatesToFileRank(
+            parentRect.left,
+            parentRect.top,
+            evX,
+            evY
+          );
+
+          // Store on element for later use (onPointerUp / move)
+          pieceRef.current!.dataset.originSquare = `${file}${rank}`;
+
+          (event.target as HTMLElement).setPointerCapture(event.pointerId);
+          scalingTween = gsap.to(pieceRef.current, GRAB_SCALE_TWEEN_OPTIONS);
+
           let self = this; // save a reference to the Draggable instance because we'll need to reference it inside the tween's onUpdate
           let bounds = pieceRef.current!.getBoundingClientRect();
           // calculate the center of the element in terms of the global (page) coordinates which includes scroll
@@ -201,6 +136,7 @@ export const setupPieceGsap = (
               (Number(gsap.getProperty(pieceRef.current, "y")) as number) -
               self.pointerY,
           };
+
           centeringTween = gsap.to(delta, {
             x: delta.x - (cx - self.pointerX),
             y: delta.y - (cy - self.pointerY),
@@ -217,23 +153,58 @@ export const setupPieceGsap = (
             },
           });
         },
-        onRelease() {
+        onRelease(event: PointerEvent) {
           centeringTween.kill();
+          scalingTween.kill();
+
+          const [destFileIndex, destRankIndex] =
+            convertEventCoordonatesToFileAndRank(
+              containerRef,
+              event.x,
+              event.y
+            );
+
+          const [destFile, destRank] = convertIndicesToFileRank(
+            destFileIndex,
+            destRankIndex
+          );
+
+          // Origin: read from dataset (set on pointerdown) or fallback to initial square prop
+          const originSquare = pieceRef.current!.dataset.originSquare as string;
+
+          // Attempt the move via chess.js — move returns a move object on success or null/undefined on failure
+          try {
+            const moveResult = chessGame.move({
+              from: originSquare,
+              to: `${destFile}${destRank}`,
+            });
+
+            console.log("chessGame", chessGame.ascii());
+
+            // Valid move: snap piece to destination square
+            gsap.to(pieceRef.current, {
+              scale: 1.0,
+              duration: 0,
+              x: destFileIndex * 60,
+              y: destRankIndex * 60,
+            });
+          } catch (err) {
+            console.error("Error making move:", err);
+            // invalid move: snap back to origin square
+            // compute origin coordinates
+
+            const [originFileIndex, originRankIndex] =
+              convertAlgebraicToIndices(originSquare);
+
+            gsap.to(pieceRef.current, {
+              scale: 1.0,
+              duration: 0,
+              x: originFileIndex * 60,
+              y: originRankIndex * 60,
+            });
+          }
         },
       });
-
-      return () => {
-        if (pieceRef.current) {
-          pieceRef.current.removeEventListener(
-            "pointerdown",
-            onPointerDown as EventListener
-          );
-          pieceRef.current.removeEventListener(
-            "pointerup",
-            onPointerUp as EventListener
-          );
-        }
-      };
     },
     { scope: containerRef }
   );

@@ -102,7 +102,7 @@ const App = () => {
   );
 
   // track the current position of the chess game in state to trigger a re-render of the chessboard
-  const [chessPosition, setChessPosition] = useState(chessGame.fen());
+  // const [chessPosition, setChessPosition] = useState(chessGame.fen());
 
   // // make a random "CPU" move
   // function makeRandomMove() {
@@ -142,8 +142,7 @@ const App = () => {
       if (type === 'p') type = 'Pawn';
       if (color === 'w') color = 'White';
       if (color === 'b') color = 'Black';
-      // console.log("placing", color, type, "at", square);
-      // console.log("node", node);
+
       console.log("box", box);
       const indexToRemove = box.findIndex(
         (r) => r.kind === type && r.color === color
@@ -160,7 +159,6 @@ const App = () => {
         container,
         type,
         color,
-        removedElement.idx,
         square,
         chessGame
       );
