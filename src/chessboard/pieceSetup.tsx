@@ -173,6 +173,7 @@ export const setupPieceGsap = (
           const originSquare = pieceRef.current!.dataset.originSquare as string;
 
           // Attempt the move via chess.js — move returns a move object on success or null/undefined on failure
+          // API: this modifies state that's encapsulated in chessGame. We could wrap this in a callback to inform the app of state changes.
           try {
             const moveResult = chessGame.move({
               from: originSquare,

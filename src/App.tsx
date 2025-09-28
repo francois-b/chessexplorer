@@ -127,21 +127,21 @@ const App = () => {
 
   const board = chessGame.board();
   console.log("board", board);
-  
-  const box = allRefs.map(r => r)
+
+  const box = allRefs.map((r) => r);
   // place pieces on board based on chess game position
   board.forEach((row, rowIndex) => {
     row.forEach((node, colIndex) => {
       if (!node) return;
       let { square, type, color }: any = node;
-      if (type === 'n') type = 'Knight'; // chess.js uses 'n' for knight
-      if (type === 'b') type = 'Bishop';
-      if (type === 'r') type = 'Rook';
-      if (type === 'q') type = 'Queen';
-      if (type === 'k') type = 'King';
-      if (type === 'p') type = 'Pawn';
-      if (color === 'w') color = 'White';
-      if (color === 'b') color = 'Black';
+      if (type === "n") type = "Knight"; // chess.js uses 'n' for knight
+      if (type === "b") type = "Bishop";
+      if (type === "r") type = "Rook";
+      if (type === "q") type = "Queen";
+      if (type === "k") type = "King";
+      if (type === "p") type = "Pawn";
+      if (color === "w") color = "White";
+      if (color === "b") color = "Black";
 
       console.log("box", box);
       const indexToRemove = box.findIndex(
@@ -170,45 +170,49 @@ const App = () => {
       <header>
         <h1>Chess — Vite + React</h1>
       </header>
-      <main style={{ width: "480px", height: "480px", position: "relative" }}>
-        <Board />
-        <div
-          ref={container}
-          style={{
-            position: "absolute",
-            border: "0px solid black",
-            height: " 100%",
-            width: " 100%",
-          }}
-        >
-          {allRefs.map(({ ref, kind, color, idx }) => (
-            <div
-              key={`${kind}-${color}-${idx}`}
-              ref={ref}
-              style={{
-                position: "absolute",
-                width: 60,
-                height: 60,
-                cursor: "pointer",
-              }}
-            >
-              {kind === "King" && color === "White" && <WhiteKing />}
-              {kind === "Queen" && color === "White" && <WhiteQueen />}
-              {kind === "Bishop" && color === "White" && <WhiteBishop />}
-              {kind === "Knight" && color === "White" && <WhiteKnight />}
-              {kind === "Rook" && color === "White" && <WhiteRook />}
-              {kind === "Pawn" && color === "White" && <WhitePawn />}
+      <div style={{ display: "flex", flexDirection: "row" }}>
+        <main style={{ width: "480px", height: "480px", position: "relative" }}>
+          <Board />
+          <div
+            ref={container}
+            style={{
+              position: "absolute",
+              border: "0px solid black",
+              height: " 100%",
+              width: " 100%",
+            }}
+          >
+            {allRefs.map(({ ref, kind, color, idx }) => (
+              <div
+                key={`${kind}-${color}-${idx}`}
+                ref={ref}
+                style={{
+                  position: "absolute",
+                  width: 60,
+                  height: 60,
+                  cursor: "pointer",
+                }}
+              >
+                {kind === "King" && color === "White" && <WhiteKing />}
+                {kind === "Queen" && color === "White" && <WhiteQueen />}
+                {kind === "Bishop" && color === "White" && <WhiteBishop />}
+                {kind === "Knight" && color === "White" && <WhiteKnight />}
+                {kind === "Rook" && color === "White" && <WhiteRook />}
+                {kind === "Pawn" && color === "White" && <WhitePawn />}
 
-              {kind === "King" && color === "Black" && <King />}
-              {kind === "Queen" && color === "Black" && <Queen />}
-              {kind === "Bishop" && color === "Black" && <Bishop />}
-              {kind === "Knight" && color === "Black" && <Knight />}
-              {kind === "Rook" && color === "Black" && <Rook />}
-              {kind === "Pawn" && color === "Black" && <Pawn />}
-            </div>
-          ))}
-        </div>
-      </main>
+                {kind === "King" && color === "Black" && <King />}
+                {kind === "Queen" && color === "Black" && <Queen />}
+                {kind === "Bishop" && color === "Black" && <Bishop />}
+                {kind === "Knight" && color === "Black" && <Knight />}
+                {kind === "Rook" && color === "Black" && <Rook />}
+                {kind === "Pawn" && color === "Black" && <Pawn />}
+              </div>
+            ))}
+          </div>
+        </main>
+        <div style={{ border: "1px solid red" }}>yo</div>
+      </div>
+      hey
     </div>
   );
 };
