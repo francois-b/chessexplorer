@@ -15,3 +15,4 @@ Build for production:
 npm run build
 npm run preview
 ```
+# chessexplorer
