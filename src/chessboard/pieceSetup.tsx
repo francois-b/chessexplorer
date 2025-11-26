@@ -1,7 +1,8 @@
 import gsap from "gsap";
-import { useGSAP } from "@gsap/react";
 import { Draggable } from "gsap/Draggable";
 import { Chess } from "chess.js";
+import gameStore, { MoveResult, isLegalMove } from "../rx/gameStore";
+import { take } from "rxjs/operators";
 
 type File = string; // 'a' through 'h'
 type Rank = string; // '1' through '8'
@@ -77,136 +78,141 @@ export const setupPieceGsap = (
   square = "", // a8, b7, c6, etc...
   chessGame: Chess
 ) => {
-  useGSAP(
-    () => {
-      const [columnIndex, rowIndex] = convertAlgebraicToIndices(square);
+  const [columnIndex, rowIndex] = convertAlgebraicToIndices(square);
 
-      // initial placement based on square
-      if (pieceRef.current) {
-        gsap.set(pieceRef.current, {
-          x: columnIndex * 60,
-          y: rowIndex * 60,
-          scale: 1.0,
-        });
-      } else {
-        console.warn(
-          `setupPieceGsap: pieceRef is null for ${color} ${kind} at ${square}`
-        );
-      }
+  // initial placement based on square
+  if (pieceRef.current) {
+    gsap.set(pieceRef.current, {
+      x: columnIndex * 60,
+      y: rowIndex * 60,
+      scale: 1.0,
+    });
+  } else {
+    console.warn(
+      `setupPieceGsap: pieceRef is null for ${color} ${kind} at ${square}`
+    );
+    return;
+  }
 
-      Draggable.create(pieceRef.current!, {
-        type: "x,y",
-        bounds: containerRef.current!,
-        inertia: false,
-        minimumMovement: 1,
-        onPress(event: PointerEvent) {
-          centeringTween && centeringTween.kill(); // kill any in-progress tween to avoid conflicts
+  Draggable.create(pieceRef.current!, {
+    type: "x,y",
+    bounds: containerRef.current!,
+    inertia: false,
+    minimumMovement: 1,
+    onPress(event: PointerEvent) {
+      centeringTween && centeringTween.kill(); // kill any in-progress tween to avoid conflicts
 
-          // Use the press event coordinates and native DOM APIs to compute origin square
-          if (!containerRef.current) return;
-          const parentRect = containerRef.current.getBoundingClientRect();
+      // Use the press event coordinates and native DOM APIs to compute origin square
+      if (!containerRef.current) return;
+      const parentRect = containerRef.current.getBoundingClientRect();
 
-          // prefer clientX/Y for pointer events
-          const evX = (event as PointerEvent).clientX;
-          const evY = (event as PointerEvent).clientY;
+      // prefer clientX/Y for pointer events
+      const evX = (event as PointerEvent).clientX;
+      const evY = (event as PointerEvent).clientY;
 
-          const [file, rank] = convertCoordinatesToFileRank(
-            parentRect.left,
-            parentRect.top,
-            evX,
-            evY
-          );
+      const [file, rank] = convertCoordinatesToFileRank(
+        parentRect.left,
+        parentRect.top,
+        evX,
+        evY
+      );
 
-          // Store on element for later use (onPointerUp / move)
-          pieceRef.current!.dataset.originSquare = `${file}${rank}`;
+      // Store on element for later use (onPointerUp / move)
+      pieceRef.current!.dataset.originSquare = `${file}${rank}`;
 
-          (event.target as HTMLElement).setPointerCapture(event.pointerId);
-          scalingTween = gsap.to(pieceRef.current, GRAB_SCALE_TWEEN_OPTIONS);
+      (event.target as HTMLElement).setPointerCapture(event.pointerId);
+      scalingTween = gsap.to(pieceRef.current, GRAB_SCALE_TWEEN_OPTIONS);
 
-          let self = this; // save a reference to the Draggable instance because we'll need to reference it inside the tween's onUpdate
-          let bounds = pieceRef.current!.getBoundingClientRect();
-          // calculate the center of the element in terms of the global (page) coordinates which includes scroll
-          let cx = bounds.left + bounds.width / 2 + window.pageXOffset;
-          let cy = bounds.top + bounds.height / 2 + window.pageYOffset;
-          let delta = {
-            x:
-              (Number(gsap.getProperty(pieceRef.current, "x")) as number) -
-              self.pointerX,
-            y:
-              (Number(gsap.getProperty(pieceRef.current, "y")) as number) -
-              self.pointerY,
-          };
+      let self = this; // save a reference to the Draggable instance because we'll need to reference it inside the tween's onUpdate
+      let bounds = pieceRef.current!.getBoundingClientRect();
+      // calculate the center of the element in terms of the global (page) coordinates which includes scroll
+      let cx = bounds.left + bounds.width / 2 + window.pageXOffset;
+      let cy = bounds.top + bounds.height / 2 + window.pageYOffset;
+      let delta = {
+        x:
+          (Number(gsap.getProperty(pieceRef.current, "x")) as number) -
+          self.pointerX,
+        y:
+          (Number(gsap.getProperty(pieceRef.current, "y")) as number) -
+          self.pointerY,
+      };
 
-          centeringTween = gsap.to(delta, {
-            x: delta.x - (cx - self.pointerX),
-            y: delta.y - (cy - self.pointerY),
-            duration: 0.1,
-            onUpdate() {
-              // now position the element in relation to the pointer's position
-              // which accommodates if the user starts dragging BEFORE the tween
-              // is done.
-              gsap.set(pieceRef.current, {
-                x: self.pointerX + delta.x,
-                y: self.pointerY + delta.y,
-              });
-              self.update(); // updates the Draggable so that its x/y are aligned with the current pointer position.
-            },
+      centeringTween = gsap.to(delta, {
+        x: delta.x - (cx - self.pointerX),
+        y: delta.y - (cy - self.pointerY),
+        duration: 0.1,
+        onUpdate() {
+          // now position the element in relation to the pointer's position
+          // which accommodates if the user starts dragging BEFORE the tween
+          // is done.
+          gsap.set(pieceRef.current, {
+            x: self.pointerX + delta.x,
+            y: self.pointerY + delta.y,
           });
-        },
-        onRelease(event: PointerEvent) {
-          centeringTween.kill();
-          scalingTween.kill();
-
-          const [destFileIndex, destRankIndex] =
-            convertEventCoordonatesToFileAndRank(
-              containerRef,
-              event.x,
-              event.y
-            );
-
-          const [destFile, destRank] = convertIndicesToFileRank(
-            destFileIndex,
-            destRankIndex
-          );
-
-          // Origin: read from dataset (set on pointerdown) or fallback to initial square prop
-          const originSquare = pieceRef.current!.dataset.originSquare as string;
-
-          // Attempt the move via chess.js — move returns a move object on success or null/undefined on failure
-          // API: this modifies state that's encapsulated in chessGame. We could wrap this in a callback to inform the app of state changes.
-          try {
-            const moveResult = chessGame.move({
-              from: originSquare,
-              to: `${destFile}${destRank}`,
-            });
-
-            console.log("chessGame", chessGame.ascii());
-
-            // Valid move: snap piece to destination square
-            gsap.to(pieceRef.current, {
-              scale: 1.0,
-              duration: 0,
-              x: destFileIndex * 60,
-              y: destRankIndex * 60,
-            });
-          } catch (err) {
-            console.error("Error making move:", err);
-            // invalid move: snap back to origin square
-            // compute origin coordinates
-
-            const [originFileIndex, originRankIndex] =
-              convertAlgebraicToIndices(originSquare);
-
-            gsap.to(pieceRef.current, {
-              scale: 1.0,
-              duration: 0,
-              x: originFileIndex * 60,
-              y: originRankIndex * 60,
-            });
-          }
+          self.update(); // updates the Draggable so that its x/y are aligned with the current pointer position.
         },
       });
     },
-    { scope: containerRef }
-  );
+    onRelease(event: PointerEvent) {
+      centeringTween.kill();
+      scalingTween.kill();
+
+      const [destFileIndex, destRankIndex] =
+        convertEventCoordonatesToFileAndRank(
+          containerRef,
+          event.x,
+          event.y
+        );
+
+      const [destFile, destRank] = convertIndicesToFileRank(
+        destFileIndex,
+        destRankIndex
+      );
+
+      // Origin: read from dataset (set on pointerdown) or fallback to initial square prop
+      const originSquare = pieceRef.current!.dataset.originSquare as string;
+
+      const toSquare = `${destFile}${destRank}`;
+      if (!isLegalMove(originSquare, toSquare)) {
+        // invalid move: snap back to origin immediately
+        const [originFileIndex, originRankIndex] =
+          convertAlgebraicToIndices(originSquare);
+
+        gsap.to(pieceRef.current, {
+          scale: 1.0,
+          duration: 0,
+          x: originFileIndex * 60,
+          y: originRankIndex * 60,
+        });
+        return;
+      }
+
+      // For legal moves, snap immediately for responsive UI then emit the request.
+      gsap.to(pieceRef.current, {
+        scale: 1.0,
+        duration: 0,
+        x: destFileIndex * 60,
+        y: destRankIndex * 60,
+      });
+
+      // Emit a move request via the reactive store
+      gameStore.moveRequest$.next({ from: originSquare, to: toSquare });
+
+      // listen for the next move result and revert if the store reports failure
+      const sub = gameStore.moveResult$.pipe(take(1)).subscribe((res: MoveResult) => {
+        if (!res.ok) {
+          const [originFileIndex, originRankIndex] =
+            convertAlgebraicToIndices(originSquare);
+
+          gsap.to(pieceRef.current, {
+            scale: 1.0,
+            duration: 0,
+            x: originFileIndex * 60,
+            y: originRankIndex * 60,
+          });
+        }
+        sub.unsubscribe();
+      });
+    },
+  });
 };
